@@ -17,9 +17,18 @@ from homeassistant.const import (
 from homeassistant.components.sensor import SensorEntityDescription, SensorEntity, SensorStateClass, SensorDeviceClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_PASSWORD, CONF_EMAIL, UPDATE_INTERVAL, PERIOD_PEAK_WITH_TAXES, PERIOD_STANDARD_WITH_TAXES, PERIOD_VALLEY_WITH_TAXES
+from .const import (
+    DOMAIN,
+    CONF_PASSWORD,
+    CONF_EMAIL,
+    UPDATE_INTERVAL,
+    PERIOD_PEAK_WITH_TAXES,
+    PERIOD_STANDARD_WITH_TAXES,
+    PERIOD_VALLEY_WITH_TAXES,
+)
 from .coordinator import EnergyCoordinator
 from .lib.octopus_spain import OctopusSpain
 
@@ -59,6 +68,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for cups in energy.data or {}:
         sensors.append(OctopusLastDayConsumption(cups, energy))
 
+    # Group account and supply sensors under one service per config entry.
+    device_info = DeviceInfo(
+        identifiers={(DOMAIN, entry.entry_id)},
+        name="Octopus Spain",
+        manufacturer="Octopus Energy",
+        model="Cuenta Octopus Energy España",
+        entry_type=DeviceEntryType.SERVICE,
+    )
+    for sensor in sensors:
+        sensor.set_device_info(device_info)
+
     async_add_entities(sensors)
 
 
@@ -80,7 +100,15 @@ class OctopusCoordinator(DataUpdateCoordinator):
         return self._data
 
 
-class OctopusWallet(CoordinatorEntity, SensorEntity):
+class OctopusSensor(CoordinatorEntity, SensorEntity):
+    """Base sensor for the Octopus Spain service."""
+
+    def set_device_info(self, device_info: DeviceInfo) -> None:
+        """Associate the sensor with its config entry's service before adding it."""
+        self._attr_device_info = device_info
+
+
+class OctopusWallet(OctopusSensor):
     """Representation of an Octopus Wallet."""
 
     def __init__(self, account: str, key: str, name: str, coordinator, single: bool):
@@ -113,7 +141,7 @@ class OctopusWallet(CoordinatorEntity, SensorEntity):
         return self._state
 
 
-class OctopusInvoice(CoordinatorEntity, SensorEntity):
+class OctopusInvoice(OctopusSensor):
     """Representation of an Octopus Invoice."""
 
     def __init__(self, account: str, coordinator, single: bool):
@@ -151,7 +179,7 @@ class OctopusInvoice(CoordinatorEntity, SensorEntity):
         return self._attrs
 
 
-class OctopusPrice(CoordinatorEntity, SensorEntity):
+class OctopusPrice(OctopusSensor):
     """Representation of an Octopus Price."""
 
     def __init__(self, account: str, key: str, name: str, coordinator, single: bool):
@@ -192,7 +220,7 @@ class OctopusPrice(CoordinatorEntity, SensorEntity):
         return self._attrs
 
 
-class OctopusLastDayConsumption(CoordinatorEntity, SensorEntity):
+class OctopusLastDayConsumption(OctopusSensor):
     """Consumption (kWh) of the last day available from the API."""
 
     def __init__(self, cups: str, coordinator):
@@ -233,7 +261,7 @@ class OctopusLastDayConsumption(CoordinatorEntity, SensorEntity):
         return self._attrs
 
 
-class OctopusCurrentPrice(CoordinatorEntity, SensorEntity):
+class OctopusCurrentPrice(OctopusSensor):
     """Representation of an Octopus Current Price."""
 
     def __init__(self, account: str, coordinator, single: bool):
